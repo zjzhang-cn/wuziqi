@@ -1,0 +1,578 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>五子棋 · 对弈</title>
+<style>
+  :root {
+    --wood-1: #f4d5a8;
+    --wood-2: #e2b57b;
+    --wood-3: #cf9a5c;
+    --ink: #4a3320;
+    --stone-black-1: #6b6b72;
+    --stone-black-2: #16161b;
+    --stone-white-1: #ffffff;
+    --stone-white-2: #d9d4cb;
+    --accent: #c2410c;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body { height: 100%; }
+
+  body {
+    font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    background:
+      radial-gradient(1200px 620px at 50% -12%, #5a5a5c 0%, transparent 62%),
+      linear-gradient(160deg, #3c3d40 0%, #2e2f32 45%, #222326 100%);
+    color: #e7e3dc;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px 12px;
+    min-height: 100%;
+  }
+
+  .wrap {
+    width: min(100%, 620px);
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  /* ---------- 标题 ---------- */
+  .title {
+    text-align: center;
+  }
+  .title h1 {
+    font-size: 26px;
+    letter-spacing: 6px;
+    font-weight: 600;
+    background: linear-gradient(90deg, #f7d9a0, #fff 45%, #f7d9a0);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  .title p {
+    margin-top: 4px;
+    font-size: 12px;
+    letter-spacing: 2px;
+    color: #8d93a3;
+  }
+
+  /* ---------- 状态条 ---------- */
+  .status-bar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 16px;
+    border-radius: 14px;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    backdrop-filter: blur(8px);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    transition: background .3s, border-color .3s;
+  }
+  .status-bar.win { background: rgba(194, 65, 12, 0.22); border-color: rgba(251, 146, 60, 0.55); }
+  .status-bar.draw { background: rgba(120, 130, 160, 0.2); border-color: rgba(148, 163, 184, 0.45); }
+
+  .turn-stone {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    flex: none;
+    background: radial-gradient(circle at 32% 28%, var(--stone-black-1), var(--stone-black-2) 70%);
+    box-shadow: 0 3px 8px rgba(0,0,0,.5), inset 0 0 0 1px rgba(255,255,255,.12);
+    transition: background .25s;
+  }
+  .turn-stone.white {
+    background: radial-gradient(circle at 32% 28%, var(--stone-white-1), var(--stone-white-2) 72%);
+  }
+  .turn-stone.idle {
+    background: rgba(255,255,255,.08);
+    box-shadow: inset 0 0 0 2px rgba(255,255,255,.18);
+  }
+
+  .status-text { flex: 1; min-width: 0; }
+  .status-main { font-size: 17px; font-weight: 600; letter-spacing: 1px; }
+  .status-sub { font-size: 12px; color: #9aa1b1; margin-top: 3px; }
+
+  .counter {
+    flex: none;
+    text-align: center;
+    padding: 6px 12px;
+    border-radius: 10px;
+    background: rgba(255,255,255,.07);
+  }
+  .counter b { display: block; font-size: 18px; line-height: 1; }
+  .counter span { font-size: 10px; color: #9aa1b1; letter-spacing: 1px; }
+
+  /* ---------- 棋盘 ---------- */
+  .board-frame {
+    padding: 14px;
+    border-radius: 18px;
+    background: linear-gradient(160deg, #8a5f38, #5d3d22);
+    box-shadow: 0 18px 40px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.18);
+  }
+  .board {
+    display: grid;
+    grid-template-columns: 18px minmax(0, 1fr);
+    grid-template-rows: 18px auto;
+    gap: 4px;
+  }
+  .row-labels, .col-labels {
+    display: grid;
+    color: #a97b4f;
+    font-size: clamp(7px, 1.5vw, 11px);
+    align-items: center;
+    justify-items: center;
+    user-select: none;
+  }
+  .row-labels { grid-template-columns: repeat(var(--n), 1fr); grid-area: 1 / 2; }
+  .col-labels { grid-template-rows: repeat(var(--n), 1fr); grid-area: 2 / 1; }
+  .grid { grid-area: 2 / 2; }
+
+  .grid {
+    position: relative;
+    aspect-ratio: 1 / 1;
+    border-radius: 6px;
+    background:
+      radial-gradient(circle at 50% 45%, rgba(255,255,255,.3), rgba(0,0,0,.06) 75%),
+      repeating-linear-gradient(93deg, rgba(140, 92, 45, .05) 0 2px, transparent 2px 9px),
+      repeating-linear-gradient(87deg, rgba(255, 255, 255, .05) 0 4px, transparent 4px 13px),
+      linear-gradient(155deg, var(--wood-1) 0%, var(--wood-2) 55%, var(--wood-3) 100%);
+    box-shadow: inset 0 0 22px rgba(120, 70, 25, .38);
+    touch-action: manipulation;
+    cursor: pointer;
+  }
+  .grid svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+
+  .stone {
+    position: absolute;
+    width: 4.4%;
+    aspect-ratio: 1 / 1;
+    transform: translate(-50%, -50%);
+    border-radius: 50%;
+    pointer-events: none;
+    animation: drop .22s cubic-bezier(.34, 1.56, .64, 1);
+  }
+  .stone.b {
+    background: radial-gradient(circle at 34% 28%, var(--stone-black-1), var(--stone-black-2) 68%);
+    box-shadow: 0 2px 4px rgba(0,0,0,.55), inset 0 0 0 1px rgba(255,255,255,.1);
+  }
+  .stone.w {
+    background: radial-gradient(circle at 34% 28%, var(--stone-white-1), var(--stone-white-2) 72%);
+    box-shadow: 0 2px 5px rgba(40, 20, 5, .55), inset 0 0 0 1px rgba(0, 0, 0, .22);
+  }
+  .stone.last::after {
+    content: "";
+    position: absolute;
+    inset: 36%;
+    border-radius: 50%;
+    background: #ff7a3d;
+    box-shadow: 0 0 5px rgba(255,122,61,.9);
+  }
+  .stone.win {
+    animation: pulse .7s ease-in-out infinite alternate;
+    z-index: 3;
+  }
+  @keyframes drop {
+    from { transform: translate(-50%, -50%) scale(.2); opacity: 0; }
+    to   { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+  }
+  @keyframes pulse {
+    from { filter: drop-shadow(0 0 0 rgba(255, 138, 0, 0)); transform: translate(-50%,-50%) scale(1); }
+    to   { filter: drop-shadow(0 0 9px rgba(255, 150, 20, .95)); transform: translate(-50%,-50%) scale(1.14); }
+  }
+
+  .ghost {
+    position: absolute;
+    width: 4.4%;
+    aspect-ratio: 1/1;
+    transform: translate(-50%, -50%);
+    border-radius: 50%;
+    pointer-events: none;
+    opacity: .32;
+    display: none;
+  }
+  .ghost.b { background: radial-gradient(circle at 34% 28%, var(--stone-black-1), var(--stone-black-2) 68%); }
+  .ghost.w {
+    background: radial-gradient(circle at 34% 28%, var(--stone-white-1), var(--stone-white-2) 72%);
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .22);
+  }
+
+  /* ---------- 控制 ---------- */
+  .controls { display: flex; gap: 10px; }
+  button {
+    flex: 1;
+    padding: 12px 10px;
+    font-size: 15px;
+    font-family: inherit;
+    letter-spacing: 2px;
+    color: #f2ede3;
+    border: 1px solid rgba(255,255,255,.14);
+    border-radius: 12px;
+    background: linear-gradient(180deg, rgba(255,255,255,.12), rgba(255,255,255,.04));
+    cursor: pointer;
+    transition: transform .12s, background .2s, box-shadow .2s;
+  }
+  button:hover:not(:disabled) { background: linear-gradient(180deg, rgba(255,255,255,.2), rgba(255,255,255,.08)); }
+  button:active:not(:disabled) { transform: translateY(2px); }
+  button:disabled { opacity: .35; cursor: not-allowed; }
+  button.primary {
+    background: linear-gradient(180deg, #e2622a, #b93c0c);
+    border-color: rgba(255, 160, 110, .5);
+    box-shadow: 0 6px 16px rgba(185, 60, 12, .45);
+  }
+  button.primary:hover { background: linear-gradient(180deg, #ef6f33, #c9440f); }
+
+  /* ---------- 结果横幅 ---------- */
+  .banner {
+    position: fixed;
+    inset: 0;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    background: rgba(8, 10, 15, .68);
+    backdrop-filter: blur(6px);
+    z-index: 50;
+    animation: fade .25s ease;
+  }
+  .banner.show { display: flex; }
+  .banner-box {
+    text-align: center;
+    padding: 34px 46px;
+    border-radius: 20px;
+    background: linear-gradient(160deg, #2a2118, #1a1510);
+    border: 1px solid rgba(255, 210, 140, .28);
+    box-shadow: 0 24px 60px rgba(0,0,0,.6);
+    animation: pop .32s cubic-bezier(.34,1.56,.64,1);
+  }
+  .banner-stone {
+    width: 62px; height: 62px; border-radius: 50%;
+    margin: 0 auto 16px;
+    background: radial-gradient(circle at 32% 28%, var(--stone-black-1), var(--stone-black-2) 68%);
+    box-shadow: 0 6px 14px rgba(0,0,0,.5);
+  }
+  .banner-stone.w { background: radial-gradient(circle at 32% 28%, var(--stone-white-1), var(--stone-white-2) 72%); }
+  .banner-box h2 { font-size: 28px; letter-spacing: 4px; color: #ffd98a; }
+  .banner-box p { margin-top: 8px; font-size: 13px; color: #a49a89; letter-spacing: 1px; }
+  .banner-box button { margin-top: 20px; padding: 10px 28px; flex: none; }
+
+  @keyframes fade { from { opacity: 0 } to { opacity: 1 } }
+  @keyframes pop { from { transform: scale(.7); opacity: 0 } to { transform: scale(1); opacity: 1 } }
+
+  .hint { text-align: center; font-size: 11px; color: #6f7686; letter-spacing: 1px; }
+
+  @media (max-width: 420px) {
+    .title h1 { font-size: 21px; }
+    .status-main { font-size: 15px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <div class="title">
+    <h1>五 子 棋</h1>
+    <p>双 人 对 弈 · 五 连 成 赢</p>
+  </div>
+
+  <div class="status-bar" id="statusBar">
+    <div class="turn-stone" id="turnStone"></div>
+    <div class="status-text">
+      <div class="status-main" id="statusMain">黑方先行</div>
+      <div class="status-sub" id="statusSub">请点击棋盘落子，五子连珠即获胜</div>
+    </div>
+    <div class="counter">
+      <b id="moveCount">0</b>
+      <span>手数</span>
+    </div>
+  </div>
+
+  <div class="board-frame">
+    <div class="board">
+      <div class="row-labels" id="rowLabels"></div>
+      <div class="col-labels" id="colLabels"></div>
+      <div class="grid" id="grid">
+        <svg id="lines" viewBox="0 0 19 19" preserveAspectRatio="none"></svg>
+        <div class="ghost" id="ghost"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="controls">
+    <button id="undoBtn">悔 棋</button>
+    <button class="primary" id="restartBtn">重 新 开 始</button>
+  </div>
+
+  <div class="hint">快捷键：R 重新开始 · U 悔棋</div>
+</div>
+
+<div class="banner" id="banner">
+  <div class="banner-box">
+    <div class="banner-stone" id="bannerStone"></div>
+    <h2 id="bannerTitle">黑方获胜</h2>
+    <p id="bannerText">五子连珠，恭喜！</p>
+    <button class="primary" id="bannerBtn">再来一局</button>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  const SIZE = 19;
+  const WIN_LEN = 5;
+
+  const gridEl = document.getElementById("grid");
+  const ghostEl = document.getElementById("ghost");
+  const statusBar = document.getElementById("statusBar");
+  const statusMain = document.getElementById("statusMain");
+  const statusSub = document.getElementById("statusSub");
+  const turnStone = document.getElementById("turnStone");
+  const moveCountEl = document.getElementById("moveCount");
+  const undoBtn = document.getElementById("undoBtn");
+  const restartBtn = document.getElementById("restartBtn");
+  const banner = document.getElementById("banner");
+  const bannerStone = document.getElementById("bannerStone");
+  const bannerTitle = document.getElementById("bannerTitle");
+  const bannerText = document.getElementById("bannerText");
+  const bannerBtn = document.getElementById("bannerBtn");
+
+  const DIRS = [[0, 1], [1, 0], [1, 1], [1, -1]];
+  const LETTERS = "ABCDEFGHJKLMNOPQRST"; // 跳过 I，围棋惯例
+
+  let board;      // 0 空 / 1 黑 / 2 白
+  let current;    // 当前行棋方
+  let moves;      // 历史落子 [{r, c, p}]
+  let over;       // 是否已结束
+  let winner;     // 1 / 2 / 0(平局) / null
+
+  /* ---------- 坐标刻度 ---------- */
+  (function buildLabels() {
+    const row = document.getElementById("rowLabels");
+    const col = document.getElementById("colLabels");
+    row.parentElement.style.setProperty("--n", SIZE);
+    for (let i = 0; i < SIZE; i++) {
+      row.insertAdjacentHTML("beforeend", "<span>" + (SIZE - i) + "</span>");
+      col.insertAdjacentHTML("beforeend", "<span>" + LETTERS[i] + "</span>");
+    }
+  })();
+
+  /* ---------- 棋盘线 ---------- */
+  (function buildLines() {
+    const svg = document.getElementById("lines");
+    let v = "", h = "";
+    for (let i = 0; i < SIZE; i++) {
+      const p = i + 0.5;
+      const edge = (i === 0 || i === SIZE - 1);
+      const w = edge ? 0.055 : 0.032;
+      h += `<line x1="0" y1="${p}" x2="${SIZE}" y2="${p}" stroke-width="${w}"/>`;
+      v += `<line x1="${p}" y1="0" x2="${p}" y2="${SIZE}" stroke-width="${w}"/>`;
+    }
+    let stars = "";
+    [3, 9, 15].forEach(r => [3, 9, 15].forEach(c => {
+      if ((r === 9 && c !== 9) || (c === 9 && r !== 9)) return;
+      stars += `<circle cx="${c + 0.5}" cy="${r + 0.5}" r="0.135"/>`;
+    }));
+    svg.innerHTML =
+      `<g stroke="#5a3a1b" opacity="0.72">${h}${v}</g>` +
+      `<g fill="#5a3a1b" opacity="0.85">${stars}</g>`;
+  })();
+
+  /* ---------- 核心逻辑 ---------- */
+  function reset() {
+    board = Array.from({ length: SIZE }, () => new Array(SIZE).fill(0));
+    current = 1;
+    moves = [];
+    over = false;
+    winner = null;
+    gridEl.querySelectorAll(".stone").forEach(n => n.remove());
+    moveCountEl.textContent = "0";
+    hideGhost();
+    hideBanner();
+    updateStatus();
+    undoBtn.disabled = true;
+  }
+
+  function inBoard(r, c) { return r >= 0 && r < SIZE && c >= 0 && c < SIZE; }
+
+  function place(r, c) {
+    if (over || board[r][c] !== 0) return;
+
+    const p = current;
+    board[r][c] = p;
+    moves.push({ r, c, p });
+
+    const stone = document.createElement("div");
+    stone.className = "stone " + (p === 1 ? "b" : "w");
+    styleStone(stone, r, c);
+    gridEl.appendChild(stone);
+
+    moves.forEach(m => gridEl.querySelector(
+      `[data-r="${m.r}"][data-c="${m.c}"]`)?.classList.remove("last"));
+    stone.classList.add("last");
+
+    const win = findWin(r, c, p);
+    moveCountEl.textContent = moves.length;
+    undoBtn.disabled = false;
+
+    if (win.length >= WIN_LEN) {
+      over = true;
+      winner = p;
+      win.forEach(([r, c]) => gridEl.querySelector(
+        `[data-r="${r}"][data-c="${c}"]`)?.classList.add("win"));
+      updateStatus();
+      setTimeout(showBanner, 420);
+      return;
+    }
+
+    if (moves.length === SIZE * SIZE) {
+      over = true;
+      winner = 0;
+      updateStatus();
+      setTimeout(showBanner, 420);
+      return;
+    }
+
+    current = p === 1 ? 2 : 1;
+    updateStatus();
+  }
+
+  function styleStone(el, r, c) {
+    el.style.left = ((c + 0.5) / SIZE * 100) + "%";
+    el.style.top = ((r + 0.5) / SIZE * 100) + "%";
+    el.dataset.r = r;
+    el.dataset.c = c;
+  }
+
+  function findWin(r, c, p) {
+    for (const [dr, dc] of DIRS) {
+      const line = [[r, c]];
+      for (const s of [1, -1]) {
+        let nr = r + dr * s, nc = c + dc * s;
+        while (inBoard(nr, nc) && board[nr][nc] === p) {
+          line.push([nr, nc]);
+          nr += dr * s; nc += dc * s;
+        }
+      }
+      if (line.length >= WIN_LEN) {
+        line.sort((a, b) => (a[0] - b[0]) || (a[1] - b[1]));
+        // 取连续的五颗用于高亮
+        const res = [];
+        for (let i = 0; i + WIN_LEN <= line.length; i++) {
+          let ok = true;
+          for (let k = 1; k < WIN_LEN; k++) {
+            if (line[i + k][0] - line[i + k - 1][0] !== dr ||
+                line[i + k][1] - line[i + k - 1][1] !== dc) { ok = false; break; }
+          }
+          if (ok) { res.push(...line.slice(i, i + WIN_LEN)); break; }
+        }
+        return res;
+      }
+    }
+    return [];
+  }
+
+  function undo() {
+    if (over || moves.length === 0) return;
+    const last = moves.pop();
+    board[last.r][last.c] = 0;
+    gridEl.querySelector(`[data-r="${last.r}"][data-c="${last.c}"]`)?.remove();
+    current = last.p;
+    hideGhost();
+    updateStatus();
+    moveCountEl.textContent = moves.length;
+    undoBtn.disabled = moves.length === 0;
+  }
+
+  /* ---------- 界面 ---------- */
+  function name(p) { return p === 1 ? "黑方" : "白方"; }
+
+  function updateStatus() {
+    statusBar.classList.remove("win", "draw");
+    turnStone.classList.remove("white", "idle");
+
+    if (over) {
+      turnStone.classList.add("idle");
+      if (winner === 0) {
+        statusBar.classList.add("draw");
+        statusMain.textContent = "和棋 · 棋盘已满";
+        statusSub.textContent = "双方势均力敌，再来一局决胜负吧";
+      } else {
+        statusBar.classList.add("win");
+        turnStone.classList.toggle("white", winner === 2);
+        statusMain.textContent = "🎉 " + name(winner) + "获胜！";
+        statusSub.textContent = "五子连珠，共 " + moves.length + " 手";
+      }
+      return;
+    }
+
+    turnStone.classList.toggle("white", current === 2);
+    statusMain.textContent = (current === 1 ? "黑方" : "白方") + "回合";
+    statusSub.textContent = "轮到" + name(current) + "落子 · 五子连珠即获胜";
+  }
+
+  function showBanner() {
+    const isWhite = winner === 2;
+    bannerStone.className = "banner-stone" + (winner === 0 || isWhite ? " w" : "");
+    bannerTitle.textContent = winner === 0 ? "和 棋" : name(winner) + " 获 胜";
+    bannerText.textContent = winner === 0
+      ? "棋盘已满，双方势均力敌"
+      : "五子连珠 · 共 " + moves.length + " 手 · 用时祝下次旗鼓相当";
+    banner.classList.add("show");
+  }
+
+  function hideBanner() { banner.classList.remove("show"); }
+
+  /* ---------- 交互：坐标换算 ---------- */
+  function cellFromEvent(e) {
+    const rect = gridEl.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    if (x < 0 || y < 0 || x > rect.width || y > rect.height) return null;
+    const c = Math.round((x / rect.width * SIZE) - 0.5);
+    const r = Math.round((y / rect.height * SIZE) - 0.5);
+    return inBoard(r, c) ? { r, c } : null;
+  }
+
+  function showGhost(r, c) {
+    if (over || board[r][c] !== 0) return hideGhost();
+    ghostEl.className = "ghost " + (current === 1 ? "b" : "w");
+    ghostEl.style.left = ((c + 0.5) / SIZE * 100) + "%";
+    ghostEl.style.top = ((r + 0.5) / SIZE * 100) + "%";
+    ghostEl.style.display = "block";
+  }
+  function hideGhost() { ghostEl.style.display = "none"; }
+
+  gridEl.addEventListener("pointermove", e => {
+    if (e.pointerType === "touch") return;
+    const pos = cellFromEvent(e);
+    pos ? showGhost(pos.r, pos.c) : hideGhost();
+  });
+  gridEl.addEventListener("pointerleave", hideGhost);
+  gridEl.addEventListener("pointerdown", e => {
+    const pos = cellFromEvent(e);
+    if (!pos) return;
+    hideGhost();
+    place(pos.r, pos.c);
+  });
+
+  undoBtn.addEventListener("click", undo);
+  restartBtn.addEventListener("click", reset);
+  bannerBtn.addEventListener("click", reset);
+
+  document.addEventListener("keydown", e => {
+    const k = e.key.toLowerCase();
+    if (k === "r") reset();
+    if (k === "u") undo();
+    if (k === "escape") hideBanner();
+  });
+
+  reset();
+})();
+</script>
+</body>
+</html>
