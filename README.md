@@ -39,6 +39,7 @@ python3 -m http.server 8000
 wuziqi/
 ├── index.html   # 全部内容：结构 + 样式 + 逻辑
 ├── AGENTS.md    # 开发约定：易错点、验证方法
+├── LICENSE      # MIT
 ├── README.md
 └── .gitignore
 ```
