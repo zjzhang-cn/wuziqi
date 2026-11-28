@@ -76,6 +76,7 @@
   }
   .status-bar.win { background: rgba(194, 65, 12, 0.22); border-color: rgba(251, 146, 60, 0.55); }
   .status-bar.draw { background: rgba(120, 130, 160, 0.2); border-color: rgba(148, 163, 184, 0.45); }
+  .status-bar.warn { background: rgba(153, 27, 27, 0.25); border-color: rgba(248, 113, 113, 0.55); }
 
   .turn-stone {
     width: 34px;
@@ -227,6 +228,38 @@
   }
   button.primary:hover { background: linear-gradient(180deg, #ef6f33, #c9440f); }
 
+  /* ---------- 规则切换 ---------- */
+  .rule-bar {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .rule-label {
+    font-size: 11px;
+    letter-spacing: 2px;
+    color: #8d93a3;
+  }
+  .rule-btn {
+    flex: none;
+    padding: 7px 14px;
+    font-size: 12px;
+    letter-spacing: 1px;
+    border-radius: 999px;
+    color: #b9bec9;
+    background: rgba(255, 255, 255, 0.05);
+    border-color: rgba(255, 255, 255, 0.12);
+  }
+  .rule-btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.12); }
+  .rule-btn.active,
+  .rule-btn.active:hover:not(:disabled) {
+    color: #ffe2c4;
+    background: linear-gradient(180deg, rgba(226, 98, 42, 0.9), rgba(185, 60, 12, 0.9));
+    border-color: rgba(251, 146, 60, 0.6);
+    box-shadow: 0 3px 10px rgba(185, 60, 12, 0.35);
+  }
+
   /* ---------- 结果横幅 ---------- */
   .banner {
     position: fixed;
@@ -302,6 +335,13 @@
     </div>
   </div>
 
+  <div class="rule-bar" id="ruleBar" role="group" aria-label="规则">
+    <span class="rule-label">规则</span>
+    <button type="button" class="rule-btn active" data-rule="free">无禁手</button>
+    <button type="button" class="rule-btn" data-rule="renju">连珠禁手</button>
+    <button type="button" class="rule-btn" data-rule="standard">六连不胜</button>
+  </div>
+
   <div class="controls">
     <button id="undoBtn">悔 棋</button>
     <button class="primary" id="restartBtn">重 新 开 始</button>
@@ -326,6 +366,12 @@
   const SIZE = 19;
   const WIN_LEN = 5;
 
+  const RULES = {
+    free:     { tip: "五子连珠即获胜（长连也胜）" },
+    renju:    { tip: "黑方禁手：三三 / 四四 / 长连，五连即胜" },
+    standard: { tip: "正好五子获胜，六连及以上不算赢" }
+  };
+
   const gridEl = document.getElementById("grid");
   const ghostEl = document.getElementById("ghost");
   const statusBar = document.getElementById("statusBar");
@@ -335,6 +381,7 @@
   const moveCountEl = document.getElementById("moveCount");
   const undoBtn = document.getElementById("undoBtn");
   const restartBtn = document.getElementById("restartBtn");
+  const ruleBar = document.getElementById("ruleBar");
   const banner = document.getElementById("banner");
   const bannerStone = document.getElementById("bannerStone");
   const bannerTitle = document.getElementById("bannerTitle");
@@ -349,6 +396,7 @@
   let moves;      // 历史落子 [{r, c, p}]
   let over;       // 是否已结束
   let winner;     // 1 / 2 / 0(平局) / null
+  let rule = "free"; // free 无禁手 / renju 连珠禁手 / standard 六连不胜
 
   /* ---------- 坐标刻度 ---------- */
   (function buildLabels() {
@@ -393,6 +441,8 @@
     moveCountEl.textContent = "0";
     hideGhost();
     hideBanner();
+    ruleBar.querySelectorAll(".rule-btn").forEach(btn =>
+      btn.classList.toggle("active", btn.dataset.rule === rule));
     updateStatus();
     undoBtn.disabled = true;
   }
@@ -403,6 +453,19 @@
     if (over || board[r][c] !== 0) return;
 
     const p = current;
+
+    // 先在棋盘上模拟，禁手时不留下 DOM / 手数残留
+    board[r][c] = p;
+    const verdict = judge(r, c, p);
+    board[r][c] = 0;
+
+    if (verdict.type === "forbidden") {
+      statusMain.textContent = name(p) + verdict.reason + "禁手";
+      statusSub.textContent = "该点不可落子，请另择落点";
+      statusBar.classList.add("warn");
+      return;
+    }
+
     board[r][c] = p;
     moves.push({ r, c, p });
 
@@ -415,15 +478,15 @@
       `[data-r="${m.r}"][data-c="${m.c}"]`)?.classList.remove("last"));
     stone.classList.add("last");
 
-    const win = findWin(r, c, p);
     moveCountEl.textContent = moves.length;
     undoBtn.disabled = false;
+    statusBar.classList.remove("warn");
 
-    if (win.length >= WIN_LEN) {
+    if (verdict.type === "win") {
       over = true;
       winner = p;
-      win.forEach(([r, c]) => gridEl.querySelector(
-        `[data-r="${r}"][data-c="${c}"]`)?.classList.add("win"));
+      verdict.stones.forEach(([wr, wc]) => gridEl.querySelector(
+        `[data-r="${wr}"][data-c="${wc}"]`)?.classList.add("win"));
       updateStatus();
       setTimeout(showBanner, 420);
       return;
@@ -448,7 +511,9 @@
     el.dataset.c = c;
   }
 
-  function findWin(r, c, p) {
+  // 穿过落子点的连续同色 run（仅长度 >= WIN_LEN），每个 run 沿方向排序
+  function runsThrough(r, c, p) {
+    const runs = [];
     for (const [dr, dc] of DIRS) {
       const line = [[r, c]];
       for (const s of [1, -1]) {
@@ -460,20 +525,105 @@
       }
       if (line.length >= WIN_LEN) {
         line.sort((a, b) => (a[0] - b[0]) || (a[1] - b[1]));
-        // 取连续的五颗用于高亮
-        const res = [];
-        for (let i = 0; i + WIN_LEN <= line.length; i++) {
-          let ok = true;
-          for (let k = 1; k < WIN_LEN; k++) {
-            if (line[i + k][0] - line[i + k - 1][0] !== dr ||
-                line[i + k][1] - line[i + k - 1][1] !== dc) { ok = false; break; }
-          }
-          if (ok) { res.push(...line.slice(i, i + WIN_LEN)); break; }
-        }
-        return res;
+        runs.push(line);
       }
     }
-    return [];
+    return runs;
+  }
+
+  function judge(r, c, p) {
+    const runs = runsThrough(r, c, p);
+
+    // 自由规则：五子及以上即胜
+    if (rule === "free") {
+      const run = runs[0];
+      return run ? { type: "win", stones: run.slice(0, WIN_LEN) } : { type: "none" };
+    }
+
+    // 六连不胜：只有恰好五连才胜，长连不算赢
+    if (rule === "standard") {
+      const run = runs.find(x => x.length === WIN_LEN);
+      return run ? { type: "win", stones: run } : { type: "none" };
+    }
+
+    // 连珠：白方无禁手，长连算胜
+    if (p === 2) {
+      const run = runs[0];
+      return run ? { type: "win", stones: run.slice(0, WIN_LEN) } : { type: "none" };
+    }
+
+    // 连珠黑方：五连优先；否则长连、四四、三三禁手
+    const five = runs.find(x => x.length === WIN_LEN);
+    if (five) return { type: "win", stones: five };
+    if (runs.length > 0) return { type: "forbidden", reason: "长连" };
+
+    let fours = 0, threes = 0;
+    for (const [dr, dc] of DIRS) {
+      const line = lineOf(r, c, dr, dc, p);
+      if (hasFour(line)) fours++;
+      else if (isOpenThree(line)) threes++;
+    }
+    if (fours >= 2) return { type: "forbidden", reason: "四四" };
+    if (threes >= 2) return { type: "forbidden", reason: "三三" };
+    return { type: "none" };
+  }
+
+  // 以落子点为中心 ±4 格的 9 格窗口：# 棋盘外 / X 己方 / O 对方 / . 空
+  function lineOf(r, c, dr, dc, p) {
+    let s = "";
+    for (let k = -4; k <= 4; k++) {
+      const rr = r + dr * k, cc = c + dc * k;
+      if (!inBoard(rr, cc)) s += "#";
+      else if (board[rr][cc] === p) s += "X";
+      else if (board[rr][cc] === 0) s += ".";
+      else s += "O";
+    }
+    return s;
+  }
+
+  function runBounds(s, i) {
+    let a = i, b = i;
+    while (a > 0 && s[a - 1] === "X") a--;
+    while (b < s.length - 1 && s[b + 1] === "X") b++;
+    return [a, b];
+  }
+
+  function completesFive(s, i, must) {
+    const t = s.slice(0, i) + "X" + s.slice(i + 1);
+    const [a, b] = runBounds(t, must);
+    return b - a + 1 === WIN_LEN;
+  }
+
+  // 本方向是否成「四」：补一子恰好成五，且该五同时包含补子与落子点
+  function hasFour(s) {
+    for (let i = 0; i < s.length; i++) {
+      if (s[i] !== ".") continue;
+      const t = s.slice(0, i) + "X" + s.slice(i + 1);
+      const [a, b] = runBounds(t, 4);
+      if (b - a + 1 === WIN_LEN && a <= i && i <= b) return true;
+    }
+    return false;
+  }
+
+  // 本方向是否成活四：四连两端皆空，且任一端补子都能恰好成五
+  function isOpenFour(s) {
+    const [a, b] = runBounds(s, 4);
+    if (b - a + 1 !== 4) return false;
+    if (s[a - 1] !== "." || s[b + 1] !== ".") return false;
+    return completesFive(s, a - 1, 4) && completesFive(s, b + 1, 4);
+  }
+
+  // 本方向是否成活三：补一子后形成包含这枚补子的活四
+  function isOpenThree(s) {
+    for (let i = 0; i < s.length; i++) {
+      if (s[i] !== ".") continue;
+      const t = s.slice(0, i) + "X" + s.slice(i + 1);
+      const [a, b] = runBounds(t, 4);
+      if (b - a + 1 !== 4 || i < a || i > b) continue;
+      if (t[a - 1] !== "." || t[b + 1] !== ".") continue;
+      if (completesFive(t, a - 1, 4) && completesFive(t, b + 1, 4)) return true;
+    }
+    return false;
   }
 
   function undo() {
@@ -492,7 +642,7 @@
   function name(p) { return p === 1 ? "黑方" : "白方"; }
 
   function updateStatus() {
-    statusBar.classList.remove("win", "draw");
+    statusBar.classList.remove("win", "draw", "warn");
     turnStone.classList.remove("white", "idle");
 
     if (over) {
@@ -512,7 +662,7 @@
 
     turnStone.classList.toggle("white", current === 2);
     statusMain.textContent = (current === 1 ? "黑方" : "白方") + "回合";
-    statusSub.textContent = "轮到" + name(current) + "落子 · 五子连珠即获胜";
+    statusSub.textContent = "轮到" + name(current) + "落子 · " + RULES[rule].tip;
   }
 
   function showBanner() {
@@ -558,6 +708,13 @@
     if (!pos) return;
     hideGhost();
     place(pos.r, pos.c);
+  });
+
+  ruleBar.addEventListener("click", e => {
+    const btn = e.target.closest(".rule-btn");
+    if (!btn || btn.dataset.rule === rule) return;
+    rule = btn.dataset.rule;
+    reset();
   });
 
   undoBtn.addEventListener("click", undo);
