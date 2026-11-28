@@ -38,7 +38,9 @@ python3 -m http.server 8000
 ```
 wuziqi/
 ├── index.html   # 全部内容：结构 + 样式 + 逻辑
-└── README.md
+├── AGENTS.md    # 开发约定：易错点、验证方法
+├── README.md
+└── .gitignore
 ```
 
 单文件设计，方便直接分享或嵌入任意静态站点。
@@ -75,10 +77,14 @@ const c = Math.round((x / rect.width * SIZE) - 0.5);
 
 | 常量 | 位置 | 说明 |
 | --- | --- | --- |
-| `SIZE` | `index.html:326` | 棋盘路数。改 15 / 17 / 19 均可，网格、刻度、胜负判定全部自动跟随 |
+| `SIZE` | `index.html:326` | 棋盘路数。网格线、行列刻度、胜负判定会跟随 `SIZE` 自动生成 |
 | `WIN_LEN` | `index.html:327` | 连成几子获胜 |
 
-星位坐标在 `buildLines()` 里写死为 `(3, 9, 15)` 十字五点，换棋盘尺寸时需同步调整。
+改 `SIZE` 时有三处硬编码不会自动跟随，必须手动同步，否则会静默错位：
+
+1. SVG 的 `viewBox="0 0 19 19"`（`index.html:299`），配了 `preserveAspectRatio="none"`，线数不符时格子会被非等比拉伸；
+2. `buildLines()` 里的星位坐标 `(3, 9, 15)` 十字五点；
+3. `.stone` / `.ghost` 的直径比例 `width: 4.4%`，格子变小后棋子会挤在一起。
 
 ### 验证过的场景
 
